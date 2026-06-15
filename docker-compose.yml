@@ -1,0 +1,21 @@
+# Optional: local Postgres for Musicbox.
+# Usage: `docker compose up -d`, then set in .env:
+#   DATABASE_URL="postgresql://musicbox:musicbox@localhost:5432/musicbox?schema=public"
+#
+# No Docker? Use Prisma's built-in local Postgres instead: `npx prisma dev`.
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: musicbox-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: musicbox
+      POSTGRES_PASSWORD: musicbox
+      POSTGRES_DB: musicbox
+    ports:
+      - "5432:5432"
+    volumes:
+      - musicbox-pgdata:/var/lib/postgresql/data
+
+volumes:
+  musicbox-pgdata:

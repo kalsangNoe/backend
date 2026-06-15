@@ -1,0 +1,129 @@
+// Musicbox — Prisma schema
+// Docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ----------------------------------------------------------------------------
+// Auth.js (NextAuth v5) models — per @auth/prisma-adapter
+// ----------------------------------------------------------------------------
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+
+  // Musicbox profile fields
+  username    String? @unique
+  displayName String?
+  bio         String?
+
+  accounts Account[]
+  sessions Session[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Account {
+  id                       String  @id @default(cuid())
+  userId                   String
+  type                     String
+  provider                 String
+  providerAccountId        String
+  refresh_token            String?
+  access_token             String?
+  expires_at               Int?
+  token_type               String?
+  scope                    String?
+  id_token                 String?
+  session_state            String?
+  refresh_token_expires_in Int?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ----------------------------------------------------------------------------
+// MusicBrainz cache (cache-on-reference)
+// ----------------------------------------------------------------------------
+
+model Artist {
+  id             String  @id @default(cuid())
+  mbid           String  @unique
+  name           String
+  sortName       String?
+  type           String?
+  country        String?
+  disambiguation String?
+
+  raw      Json
+  cachedAt DateTime @default(now()) @updatedAt
+
+  albums AlbumArtist[]
+
+  @@index([name])
+}
+
+// An "Album" is a MusicBrainz release-group.
+model Album {
+  id               String   @id @default(cuid())
+  mbid             String   @unique
+  title            String
+  primaryType      String?
+  secondaryTypes   String[] @default([])
+  firstReleaseDate String?
+  artistCreditName String? // denormalized "Artist A feat. Artist B" display string
+  coverArtUrl      String?
+  coverArtThumbUrl String?
+
+  raw      Json
+  cachedAt DateTime @default(now()) @updatedAt
+
+  artists AlbumArtist[]
+
+  @@index([title])
+}
+
+model AlbumArtist {
+  albumId    String
+  artistId   String
+  position   Int     @default(0)
+  joinPhrase String?
+
+  album  Album  @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  artist Artist @relation(fields: [artistId], references: [id], onDelete: Cascade)
+
+  @@id([albumId, artistId])
+}
+
+// ----------------------------------------------------------------------------
+// Deferred (v2): Rating, Review, List, ListEntry, Follow, Like.
+// These will be keyed on User.id + Album.mbid and slot in here without
+// changing the cache models above.
+// ----------------------------------------------------------------------------
