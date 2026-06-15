@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { mbFetch } from "@/lib/musicbrainz/client";
+import { escapeLucenePhrase } from "@/lib/musicbrainz/query";
 import { mapArtist } from "@/lib/musicbrainz/mappers";
 import type {
   MBArtistDetail,
@@ -17,14 +18,25 @@ export interface ArtistDTO {
   disambiguation: string | null;
 }
 
-export type ArtistSearchHit = ArtistDTO;
-
-export async function searchArtists(
-  query: string,
-  limit = 25,
-): Promise<ArtistSearchHit[]> {
-  const data = await mbFetch<MBArtistSearchResult>("artist", { query, limit });
-  return (data.artists ?? []).map((a) => mapArtist(a));
+/**
+ * Resolve a Deezer artist (by name) to a MusicBrainz artist MBID. Like albums,
+ * Deezer ranks the search; this maps the chosen artist onto MB so the rest of
+ * the app stays keyed by MBID. Matches the exact name as a Lucene phrase and
+ * takes MB's top (highest-scoring) hit. Returns null if nothing matches.
+ */
+export async function resolveArtistMbid(name: string): Promise<string | null> {
+  try {
+    const data = await mbFetch<MBArtistSearchResult>("artist", {
+      query: `artist:"${escapeLucenePhrase(name)}"`,
+      limit: 25,
+    });
+    const best = (data.artists ?? [])
+      .slice()
+      .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))[0];
+    return best?.id ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /** Get an artist by MBID using cache-on-reference. */

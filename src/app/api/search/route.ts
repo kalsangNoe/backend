@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { searchAlbums } from "@/lib/repository/albums";
-import { searchArtists } from "@/lib/repository/artists";
+import { deezerSearchAlbums, deezerSearchArtists } from "@/lib/deezer/client";
 import { errorResponse } from "@/lib/api";
 
 const querySchema = z.object({
@@ -26,8 +25,8 @@ export async function GET(req: NextRequest) {
   try {
     const results =
       type === "album"
-        ? await searchAlbums(q, limit)
-        : await searchArtists(q, limit);
+        ? await deezerSearchAlbums(q, limit)
+        : await deezerSearchArtists(q, limit);
     return NextResponse.json({ type, query: q, results });
   } catch (err) {
     return errorResponse(err);

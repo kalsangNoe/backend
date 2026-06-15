@@ -31,9 +31,11 @@ export interface MBReleaseGroup {
 
 export interface MBReleaseGroupSearchResult {
   created: string;
-  count: number;
+  count: number; // total number of search matches
   offset: number;
-  "release-groups": (MBReleaseGroup & { score?: number })[];
+  // Per hit: `score` is MB's text-relevance (0–100); `count` here is the number
+  // of releases (pressings/reissues) in the release-group — a popularity proxy.
+  "release-groups": (MBReleaseGroup & { score?: number; count?: number })[];
 }
 
 export interface MBArtistSearchResult {

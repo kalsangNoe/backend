@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
 import { mbFetch } from "@/lib/musicbrainz/client";
+import { escapeLucenePhrase } from "@/lib/musicbrainz/query";
 import { mapReleaseGroup, type MappedAlbum } from "@/lib/musicbrainz/mappers";
 import type {
   MBReleaseGroup,
@@ -23,40 +24,38 @@ export interface AlbumDTO {
   artists: { mbid: string; name: string }[];
 }
 
-export interface AlbumSearchHit {
-  mbid: string;
-  title: string;
-  primaryType: string | null;
-  firstReleaseDate: string | null;
-  artistCreditName: string | null;
-  coverArtThumbUrl: string;
-}
-
 /**
- * Search albums (MusicBrainz release-groups). Lightweight: returns hits without
- * forcing a full cache write for every result.
+ * Resolve a Deezer search result (artist + album title) to a MusicBrainz
+ * release-group MBID. Search ranking is Deezer's job; this just maps the chosen
+ * album onto MB so the rest of the app stays keyed by MBID.
+ *
+ * We match the exact artist + title as Lucene phrases (stripping parenthetical
+ * suffixes like "(Remastered)" that Deezer adds), then pick the release-group
+ * with the most releases — the canonical edition rather than a single/reissue.
+ * Returns null if nothing matches.
  */
-export async function searchAlbums(
-  query: string,
-  limit = 25,
-): Promise<AlbumSearchHit[]> {
-  const data = await mbFetch<MBReleaseGroupSearchResult>("release-group", {
-    query,
-    type: "album",
-    limit,
-  });
+export async function resolveAlbumMbid(
+  artistName: string,
+  title: string,
+): Promise<string | null> {
+  // Drop trailing qualifiers Deezer appends, e.g. "Bad (Remastered)" → "Bad".
+  const cleanTitle = title.replace(/\s*[([].*?[)\]]\s*/g, " ").trim() || title;
+  const query =
+    `artist:"${escapeLucenePhrase(artistName)}" ` +
+    `AND releasegroup:"${escapeLucenePhrase(cleanTitle)}"`;
 
-  return (data["release-groups"] ?? []).map((rg) => {
-    const mapped = mapReleaseGroup(rg);
-    return {
-      mbid: mapped.mbid,
-      title: mapped.title,
-      primaryType: mapped.primaryType,
-      firstReleaseDate: mapped.firstReleaseDate,
-      artistCreditName: mapped.artistCreditName,
-      coverArtThumbUrl: coverArtThumbUrl(mapped.mbid, 250),
-    };
-  });
+  try {
+    const data = await mbFetch<MBReleaseGroupSearchResult>("release-group", {
+      query,
+      limit: 25,
+    });
+    const best = (data["release-groups"] ?? [])
+      .slice()
+      .sort((a, b) => (b.count ?? 0) - (a.count ?? 0) || (b.score ?? 0) - (a.score ?? 0))[0];
+    return best?.id ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /**

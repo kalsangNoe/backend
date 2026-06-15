@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { searchAlbums } from "@/lib/repository/albums";
-import { searchArtists } from "@/lib/repository/artists";
+import { deezerSearchAlbums, deezerSearchArtists } from "@/lib/deezer/client";
+import { SearchBox } from "./search-box";
 
 type SearchType = "album" | "artist";
 
@@ -13,35 +13,14 @@ export default async function Home({
   const type: SearchType = rawType === "artist" ? "artist" : "album";
   const query = q?.trim() ?? "";
 
-  const albums = query && type === "album" ? await searchAlbums(query, 24) : [];
-  const artists = query && type === "artist" ? await searchArtists(query, 24) : [];
+  const albums =
+    query && type === "album" ? await deezerSearchAlbums(query, 24) : [];
+  const artists =
+    query && type === "artist" ? await deezerSearchArtists(query, 24) : [];
 
   return (
     <div className="flex flex-col gap-8">
-      <form action="/" className="flex flex-col gap-3 sm:flex-row">
-        <input
-          type="search"
-          name="q"
-          defaultValue={query}
-          placeholder="Search albums or artists…"
-          autoFocus
-          className="flex-1 rounded-md border border-zinc-300 bg-white px-4 py-2 outline-none focus:border-zinc-500 dark:border-zinc-700 dark:bg-zinc-900"
-        />
-        <select
-          name="type"
-          defaultValue={type}
-          className="rounded-md border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900"
-        >
-          <option value="album">Albums</option>
-          <option value="artist">Artists</option>
-        </select>
-        <button
-          type="submit"
-          className="rounded-md bg-zinc-900 px-5 py-2 font-medium text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
-        >
-          Search
-        </button>
-      </form>
+      <SearchBox initialQuery={query} initialType={type} />
 
       {!query && (
         <p className="text-zinc-500">
@@ -53,13 +32,13 @@ export default async function Home({
         <ResultsGrid empty={albums.length === 0}>
           {albums.map((a) => (
             <Link
-              key={a.mbid}
-              href={`/albums/${a.mbid}`}
+              key={a.deezerId}
+              href={`/albums/go?artist=${encodeURIComponent(a.artistName)}&title=${encodeURIComponent(a.title)}`}
               className="group flex flex-col gap-2"
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={a.coverArtThumbUrl}
+                src={a.coverUrl}
                 alt=""
                 loading="lazy"
                 className="aspect-square w-full rounded-md bg-zinc-200 object-cover dark:bg-zinc-800"
@@ -68,10 +47,7 @@ export default async function Home({
                 <p className="line-clamp-1 font-medium group-hover:underline">
                   {a.title}
                 </p>
-                <p className="line-clamp-1 text-sm text-zinc-500">
-                  {a.artistCreditName}
-                  {a.firstReleaseDate ? ` · ${a.firstReleaseDate.slice(0, 4)}` : ""}
-                </p>
+                <p className="line-clamp-1 text-sm text-zinc-500">{a.artistName}</p>
               </div>
             </Link>
           ))}
@@ -82,16 +58,25 @@ export default async function Home({
         <ul className="flex flex-col divide-y divide-zinc-200 dark:divide-zinc-800">
           {artists.length === 0 && <Empty />}
           {artists.map((a) => (
-            <li key={a.mbid}>
+            <li key={a.deezerId}>
               <Link
-                href={`/artists/${a.mbid}`}
-                className="flex flex-col py-3 hover:underline"
+                href={`/artists/go?name=${encodeURIComponent(a.name)}`}
+                className="flex items-center gap-3 py-3 hover:underline"
               >
-                <span className="font-medium">{a.name}</span>
-                <span className="text-sm text-zinc-500">
-                  {[a.type, a.disambiguation, a.country]
-                    .filter(Boolean)
-                    .join(" · ")}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={a.pictureUrl}
+                  alt=""
+                  loading="lazy"
+                  className="h-12 w-12 shrink-0 rounded-full bg-zinc-200 object-cover dark:bg-zinc-800"
+                />
+                <span className="flex flex-col">
+                  <span className="font-medium">{a.name}</span>
+                  {a.nbFan != null && (
+                    <span className="text-sm text-zinc-500">
+                      {a.nbFan.toLocaleString()} fans
+                    </span>
+                  )}
                 </span>
               </Link>
             </li>
