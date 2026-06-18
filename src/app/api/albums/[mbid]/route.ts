@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAlbum } from "@/lib/repository/albums";
 import { errorResponse, mbidSchema } from "@/lib/api";
 
+// A cache miss chains throttled (~1.1s) MusicBrainz calls; raise the function
+// timeout above the platform default so the first lookup isn't cut off.
+export const maxDuration = 30;
+
 export async function GET(
   _req: NextRequest,
   { params }: { params: Promise<{ mbid: string }> },

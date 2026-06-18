@@ -8,6 +8,9 @@ import { z } from "zod";
  */
 const schema = z.object({
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
+  // Optional direct (unpooled) connection used only by Prisma migrations
+  // (see prisma.config.ts). Not used by the app runtime.
+  DIRECT_URL: z.string().optional(),
   AUTH_SECRET: z.string().min(1).optional(),
   AUTH_GITHUB_ID: z.string().optional(),
   AUTH_GITHUB_SECRET: z.string().optional(),

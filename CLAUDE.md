@@ -6,8 +6,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Musicbox is "Letterboxd for music albums." Search and metadata use **two different sources on purpose**:
-**Deezer** powers the search box (it ranks by popularity, which MusicBrainz can't — see "Search" below),
+Musicbox is "Letterboxd for music albums." This repository is a **headless JSON API** (Next.js
+Route Handlers, no UI) — the React Native client lives in a **separate repository** and consumes
+these endpoints. Search and metadata use **two different sources on purpose**:
+**Deezer** powers search (it ranks by popularity, which MusicBrainz can't — see "Search" below),
 while **MusicBrainz** is the source of truth for album/artist **metadata** and **Cover Art Archive (CAA)**
 for cover images. The current backend (v1) covers album/artist **search + lookup** with a caching layer
 and Auth.js; ratings, reviews, lists, and social are deferred to v2 (see the trailing comment in
@@ -53,11 +55,12 @@ Required env vars are validated at startup by `src/lib/env.ts` (Zod) — see `.e
 **Search (Deezer → resolve → MusicBrainz):** MusicBrainz search has no popularity signal and ties every
 same-titled release at the same score, so a bare query like "bad" never surfaces Michael Jackson's album.
 So search goes through Deezer instead (`src/lib/deezer/client.ts`, no auth, popularity-ranked). Deezer
-hits carry no MBID, so selecting one routes through a **resolver page** — `/albums/go?artist=&title=` or
-`/artists/go?name=` — which calls `resolveAlbumMbid`/`resolveArtistMbid` (a precise MB phrase lookup,
-albums picking the highest release-count edition), then `redirect()`s to the MBID page. The resolver
-pages have a `loading.tsx`, so the redirect happens after a streamed shell. Resolvers return **null** (a
-"couldn't find" page) on any error — that currently also masks transient MB failures.
+hits carry no MBID, so a client resolves one through a **resolver endpoint** — `GET
+/api/albums/resolve?artist=&title=` or `GET /api/artists/resolve?name=` — which calls
+`resolveAlbumMbid`/`resolveArtistMbid` (a precise MB phrase lookup, albums picking the highest
+release-count edition) and returns `{ mbid }` (or `404` when nothing matches). The client then fetches
+`/api/albums/[mbid]` or `/api/artists/[mbid]`. The resolver functions return **null** (→ `404`) on any
+error — that currently also masks transient MB failures.
 
 **Lookup flow (cache-on-reference):** album/artist page → repository (`src/lib/repository/`) → on cache
 miss, MusicBrainz client → mappers → persist to Postgres → DTO. `getAlbum`/`getArtist` serve from the DB
@@ -79,5 +82,7 @@ unavailable they fall back to stale cache.
 OAuth provider (needs `AUTH_GITHUB_ID`/`AUTH_GITHUB_SECRET`). Route handler at `src/app/api/auth/[...nextauth]/`.
 
 **API routes** (`src/app/api/`): `GET /api/search?q=&type=album|artist` (Deezer-backed),
-`/api/albums/[mbid]`, `/api/artists/[mbid]`. Shared error mapping and the MBID (UUID) validator live in
-`src/lib/api.ts`. Deezer→MB resolver **pages** live at `src/app/albums/go` and `src/app/artists/go`.
+`GET /api/albums/resolve?artist=&title=` and `GET /api/artists/resolve?name=` (Deezer→MB MBID
+resolvers, returning `{ mbid }`), `/api/albums/[mbid]`, `/api/artists/[mbid]`, and the Auth.js handler
+at `/api/auth/[...nextauth]`. Shared error mapping and the MBID (UUID) validator live in
+`src/lib/api.ts`. The app has **no pages** — every route under `src/app` is a `route.ts` handler.

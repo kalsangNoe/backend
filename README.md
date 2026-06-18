@@ -1,36 +1,68 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Musicbox API
 
-## Getting Started
+Backend for Musicbox ("Letterboxd for music albums"). This repository is a **headless
+JSON API** built on Next.js Route Handlers — there is no UI; the React Native client lives
+in a separate repository and consumes these endpoints.
 
-First, run the development server:
+Search and metadata use two sources on purpose: **Deezer** powers search (popularity-ranked),
+while **MusicBrainz** is the source of truth for album/artist metadata and **Cover Art Archive**
+for cover images. See [CLAUDE.md](./CLAUDE.md) for the full architecture.
+
+## Getting started
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev          # API server at http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Required env vars are validated at startup by `src/lib/env.ts` — copy `.env.example` to `.env`
+and fill it in. A local Postgres cluster is expected (see [CLAUDE.md](./CLAUDE.md) → "Local database").
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Endpoints
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Method | Path | Description |
+| ------ | ---- | ----------- |
+| `GET` | `/api/search?q=&type=album\|artist&limit=` | Deezer-backed typeahead search |
+| `GET` | `/api/albums/resolve?artist=&title=` | Resolve a Deezer album to a MusicBrainz MBID → `{ mbid }` |
+| `GET` | `/api/artists/resolve?name=` | Resolve a Deezer artist to a MusicBrainz MBID → `{ mbid }` |
+| `GET` | `/api/albums/[mbid]` | Album metadata (cache-on-reference) |
+| `GET` | `/api/artists/[mbid]` | Artist metadata (cache-on-reference) |
+| `GET`/`POST` | `/api/auth/[...nextauth]` | Auth.js (NextAuth v5) handlers |
 
-## Learn More
+Typical client flow: `search` → `resolve` (Deezer result → MBID) → `albums/[mbid]` or `artists/[mbid]`.
 
-To learn more about Next.js, take a look at the following resources:
+## Commands
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```bash
+npm run dev          # dev server
+npm run build        # production build
+npm run start        # serve the production build
+npm run lint         # ESLint
+npx tsc --noEmit     # typecheck
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Deployment (Vercel + Neon)
 
-## Deploy on Vercel
+The API deploys to **Vercel** (native Next.js host, free Hobby tier, auto-scaling) backed by
+**Neon** serverless Postgres (free tier, autosuspend). `npm run build` runs `prisma generate`
+(the client is gitignored) and `prisma migrate deploy` (applies migrations on first deploy)
+before `next build`.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+1. **Import the repo into Vercel** — framework auto-detects as Next.js; no config needed.
+2. **Add the Neon integration** (Vercel Marketplace). It provisions a database and injects the
+   connection strings. Set `DATABASE_URL` to Neon's **pooled** endpoint (app runtime) and
+   `DIRECT_URL` to the **unpooled** endpoint (used only by migrations — see `prisma.config.ts`).
+   Put the Neon region in the same region as the Vercel functions.
+3. **Set the remaining env vars** (Production + Preview) — these must exist at *build* time, since
+   `src/lib/env.ts` validates on import:
+   - `AUTH_SECRET` — `openssl rand -base64 33`
+   - `AUTH_GITHUB_ID` / `AUTH_GITHUB_SECRET` — a **production** GitHub OAuth app with callback
+     `https://<domain>/api/auth/callback/github`
+   - `MUSICBRAINZ_CONTACT` — contact email/URL for the MusicBrainz User-Agent
+   - `AUTH_URL` — set once you have a stable/custom domain
+4. **Deploy.** The build log should show `prisma generate` → `prisma migrate deploy` → `next build`.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+> **Scaling note:** the MusicBrainz client throttle (`src/lib/musicbrainz/client.ts`) is
+> per-process, so on serverless it's per-lambda. This is fine while traffic is low and
+> cache-served (search uses Deezer; MB is only hit on a cache miss / 30-day TTL). When uncached
+> lookup volume grows, move the limiter to a shared store (e.g. Upstash Redis free tier).
